@@ -1,0 +1,6 @@
+{
+  "name": "StudyClock",
+  "description": "Minimal dark-mode study and break interval timer inspired by Vivo Clock with full-screen alarms, quick duration adjustments, and persistent defaults.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
