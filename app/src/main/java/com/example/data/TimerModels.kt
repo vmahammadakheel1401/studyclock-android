@@ -29,13 +29,17 @@ data class TimerSettings(
     val defaultStudyMinutes: Int = DEFAULT_STUDY_MINUTES,
     val defaultBreakMinutes: Int = DEFAULT_BREAK_MINUTES,
     val alarmSoundEnabled: Boolean = true,
-    val vibrationEnabled: Boolean = true
+    val vibrationEnabled: Boolean = true,
+    val roundEndTimeEnabled: Boolean = false,
+    val roundEndTimeStepMinutes: Int = DEFAULT_ROUND_STEP_MINUTES
 ) {
     companion object {
         const val DEFAULT_STUDY_MINUTES = 50
         const val DEFAULT_BREAK_MINUTES = 15
         const val MIN_DURATION_MINUTES = 1
         const val MAX_DURATION_MINUTES = 180
+        const val DEFAULT_ROUND_STEP_MINUTES = 5
+        val ROUND_STEP_OPTIONS = listOf(5, 10, 15)
     }
 }
 

@@ -77,6 +77,8 @@ fun TimerDial(
     remainingSeconds: Int,
     progress: Float,
     endTimeEpochMs: Long,
+    roundEndTimeEnabled: Boolean = false,
+    roundEndTimeStepMinutes: Int = 5,
     onEditDurationClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -311,7 +313,12 @@ fun TimerDial(
                         TimerStatus.PAUSED -> stringResource(R.string.paused_label)
                         TimerStatus.RINGING -> stringResource(R.string.alarm_active_badge)
                         TimerStatus.IDLE -> {
-                            val projectedMs = nowEpochMs + remainingSeconds.coerceAtLeast(0) * 1000L
+                            val projectedMs = TimeFormatters.computeEffectiveEndTimeMs(
+                                nowMs = nowEpochMs,
+                                durationSeconds = remainingSeconds,
+                                roundEnabled = roundEndTimeEnabled,
+                                roundStepMinutes = roundEndTimeStepMinutes
+                            )
                             stringResource(
                                 if (sessionType == SessionType.BREAK) R.string.break_ends_at_format
                                 else R.string.study_ends_at_format,

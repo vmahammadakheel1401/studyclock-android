@@ -26,6 +26,7 @@
     <string name="action_cancel">Cancel</string>
     <string name="action_apply">Apply</string>
     <string name="action_save">Save</string>
+    <string name="end_break_start_study_label">End Break &amp; Start Study</string>
     <string name="action_skip_to_alarm">Preview Alarm</string>
     <string name="edit_current_session_title">Adjust %1$s Duration</string>
     <string name="edit_current_session_subtitle">Applies to this session only</string>
@@ -49,11 +50,16 @@
     <string name="notif_alarm_title_study">Study session complete!</string>
     <string name="notif_alarm_title_break">Break over!</string>
     <string name="notif_alarm_text">Tap to start your next session or stop the alarm.</string>
+    <string name="notif_alarm_text_study_done">Break: %1$dm (ends %2$s) · Study: %3$dm</string>
+    <string name="notif_alarm_text_break_done">Study: %1$dm (ends %2$s) · Break: %3$dm</string>
     <string name="notif_action_stop">Stop</string>
-    <string name="notif_action_start_break">Start Break</string>
-    <string name="notif_action_start_study">Start Study</string>
+    <string name="notif_action_start_break">Break</string>
+    <string name="notif_action_start_study">Study</string>
     <string name="notif_timer_running_study">Study session running</string>
     <string name="notif_timer_running_break">Break session running</string>
+    <string name="alarm_extend_study_label">Need a little longer? Add to Study</string>
+    <string name="alarm_extend_break_label">Extend Break</string>
+    <string name="alarm_extend_minutes_chip">+%1$d min</string>
 
     <!-- Settings Screen -->
     <string name="settings_title">Settings</string>
@@ -61,6 +67,10 @@
     <string name="settings_section_defaults_footer">Quick edits on the timer or alarm screen apply only to that single session and won\'t overwrite these defaults.</string>
     <string name="settings_default_study">Default Study</string>
     <string name="settings_default_break">Default Break</string>
+    <string name="settings_round_end_time">Round End Time</string>
+    <string name="settings_round_end_time_desc">Snap Study &amp; Break endings to the nearest mark (e.g., 9:43 AM → 9:45 AM)</string>
+    <string name="settings_round_step_label">Snap interval</string>
+    <string name="settings_round_example_format">Example: %1$s → %2$s</string>
     <string name="settings_section_alert">Alarm &amp; Alerts</string>
     <string name="settings_alarm_sound">Alarm Sound</string>
     <string name="settings_alarm_sound_desc">Play the default device alarm tone when time is up</string>
@@ -91,7 +101,51 @@
     <!-- Bottom Navigation -->
     <string name="nav_timer">Timer</string>
     <string name="nav_schedule">Schedule</string>
+    <string name="nav_history">History</string>
     <string name="nav_settings">Settings</string>
+
+    <!-- History & Streaks -->
+    <string name="history_title">History</string>
+    <string name="history_subtitle_default">Daily study, break &amp; idle log</string>
+    <string name="history_subtitle_active_days">%1$d active days tracked</string>
+    <string name="history_clear_cd">Clear history</string>
+    <string name="history_clear_dialog_title">Clear study history?</string>
+    <string name="history_clear_dialog_body">This will permanently remove all recorded daily totals, timelines, and streaks.</string>
+    <string name="history_clear_confirm">Clear</string>
+    <string name="history_current_streak">Current Streak</string>
+    <string name="history_best_streak">Best Streak</string>
+    <string name="history_streak_days_singular">%1$d day</string>
+    <string name="history_streak_days_plural">%1$d days</string>
+    <string name="history_focus_score">%1$d%% focus</string>
+    <string name="history_today_breakdown">Today\'s Breakdown</string>
+    <string name="history_label_study">Study</string>
+    <string name="history_label_break">Break</string>
+    <string name="history_label_idle">Idle</string>
+    <string name="history_live_idle_badge">Idle now</string>
+    <string name="history_live_study_badge">Studying</string>
+    <string name="history_live_break_badge">On break</string>
+    <string name="history_weekly_title">Last 7 Days</string>
+    <string name="history_daily_log_title">Daily Log</string>
+    <string name="history_today_label">Today</string>
+    <string name="history_yesterday_label">Yesterday</string>
+    <string name="history_sessions_count">%1$d sessions</string>
+    <string name="history_session_single">1 session</string>
+    <string name="history_timeline_empty">No individual sessions recorded for this day.</string>
+    <string name="history_empty_title">Start your first streak</string>
+    <string name="history_empty_body">Run a Study or Break session and StudyClock will automatically track your daily totals, idle gaps, and streak.</string>
+    <string name="history_total_all_time">Total studied: %1$s</string>
+    <string name="history_calendar_title">Streak Calendar</string>
+    <string name="history_calendar_prev_month_cd">Previous month</string>
+    <string name="history_calendar_next_month_cd">Next month</string>
+    <string name="history_calendar_month_count_singular">%1$d study day</string>
+    <string name="history_calendar_month_count_plural">%1$d study days</string>
+    <string name="history_calendar_less">Less</string>
+    <string name="history_calendar_more">More</string>
+    <string name="history_calendar_streak_legend">Streak</string>
+    <string name="history_calendar_status_streak">Streak day</string>
+    <string name="history_calendar_status_studied">Studied</string>
+    <string name="history_calendar_status_rest">Break / Idle</string>
+    <string name="history_calendar_status_none">No activity</string>
 
     <!-- Scheduled Time-Range Alarms -->
     <string name="schedule_title">Schedule</string>

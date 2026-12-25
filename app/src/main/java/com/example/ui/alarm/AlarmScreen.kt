@@ -56,6 +56,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -80,6 +81,8 @@ fun AlarmScreen(
     payload: AlarmAlertPayload,
     defaultStudyMinutes: Int,
     defaultBreakMinutes: Int,
+    roundEndTimeEnabled: Boolean = false,
+    roundEndTimeStepMinutes: Int = 5,
     onStartScheduledNow: () -> Unit,
     onStartStudy: (Int) -> Unit,
     onStartBreak: (Int) -> Unit,
@@ -297,6 +300,9 @@ fun AlarmScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
@@ -318,7 +324,7 @@ fun AlarmScreen(
                                         modifier = Modifier.size(24.dp)
                                     )
                                 }
-                                Column {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = stringResource(
                                             R.string.schedule_alarm_start_action,
@@ -328,7 +334,9 @@ fun AlarmScreen(
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 18.sp
                                         ),
-                                        color = TextPrimary
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     if (endTimeFormatted.isNotBlank()) {
                                         Text(
@@ -337,7 +345,9 @@ fun AlarmScreen(
                                                 endTimeFormatted
                                             ),
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = TextPrimary.copy(alpha = 0.85f)
+                                            color = TextPrimary.copy(alpha = 0.85f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -352,11 +362,68 @@ fun AlarmScreen(
                     }
                 } else {
                     val studyEndFormatted = TimeFormatters.formatEndTime(
-                        nowEpochMs + nextStudyMinutes * 60_000L
+                        TimeFormatters.computeEffectiveEndTimeMs(
+                            nowMs = nowEpochMs,
+                            durationSeconds = nextStudyMinutes * 60,
+                            roundEnabled = roundEndTimeEnabled,
+                            roundStepMinutes = roundEndTimeStepMinutes
+                        )
                     )
                     val breakEndFormatted = TimeFormatters.formatEndTime(
-                        nowEpochMs + nextBreakMinutes * 60_000L
+                        TimeFormatters.computeEffectiveEndTimeMs(
+                            nowMs = nowEpochMs,
+                            durationSeconds = nextBreakMinutes * 60,
+                            roundEnabled = roundEndTimeEnabled,
+                            roundStepMinutes = roundEndTimeStepMinutes
+                        )
                     )
+
+                    // Quick extend chips (+5 / +10 / +15 min) appear ONLY when a Study session ends
+                    if (finishedSession == SessionType.STUDY) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 2.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.alarm_extend_study_label),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TextSecondary
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                listOf(5, 10, 15).forEach { extraMin ->
+                                    Surface(
+                                        onClick = { onStartStudy(extraMin) },
+                                        shape = RoundedCornerShape(50),
+                                        color = StudyBlueContainer,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("alarm_extend_${extraMin}_button")
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.alarm_extend_minutes_chip, extraMin),
+                                                style = MaterialTheme.typography.titleSmall.copy(
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
+                                                color = StudyBlue,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     AlarmNextSessionCard(
                         title = stringResource(R.string.start_study_label),
@@ -501,13 +568,16 @@ private fun AlarmNextSessionCard(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 20.dp),
+                    .padding(start = 18.dp, end = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -526,19 +596,23 @@ private fun AlarmNextSessionCard(
                             modifier = Modifier.size(22.dp)
                         )
                     }
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = title,
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 18.sp
                             ),
-                            color = TextPrimary
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = subtitle,
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (isRecommended) TextPrimary.copy(alpha = 0.85f) else TextSecondary
+                            color = if (isRecommended) TextPrimary.copy(alpha = 0.85f) else TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -547,7 +621,7 @@ private fun AlarmNextSessionCard(
                     imageVector = Icons.Rounded.PlayArrow,
                     contentDescription = null,
                     tint = TextPrimary,
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(26.dp)
                 )
             }
         }

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Coffee
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.VolumeUp
@@ -84,6 +85,8 @@ fun SettingsScreen(
     onUpdateDefaultBreak: (Int) -> Unit,
     onToggleAlarmSound: (Boolean) -> Unit,
     onToggleVibration: (Boolean) -> Unit,
+    onToggleRoundEndTime: (Boolean) -> Unit,
+    onSelectRoundStepMinutes: (Int) -> Unit,
     onRequestNotifications: () -> Unit,
     onRequestExactAlarms: () -> Unit,
     onRequestFullScreenIntent: () -> Unit,
@@ -167,6 +170,22 @@ fun SettingsScreen(
                             onClick = { editingDefaultType = SessionType.BREAK },
                             testTag = "setting_default_break_row"
                         )
+                        RowDivider()
+                        ToggleSettingRow(
+                            icon = Icons.Rounded.Schedule,
+                            iconTint = StudyBlue,
+                            title = stringResource(R.string.settings_round_end_time),
+                            subtitle = stringResource(R.string.settings_round_end_time_desc),
+                            checked = settings.roundEndTimeEnabled,
+                            onCheckedChange = onToggleRoundEndTime,
+                            testTag = "setting_round_end_time_switch"
+                        )
+                        if (settings.roundEndTimeEnabled) {
+                            RoundStepSelectorRow(
+                                selectedStep = settings.roundEndTimeStepMinutes,
+                                onSelectStep = onSelectRoundStepMinutes
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
@@ -530,6 +549,76 @@ private fun ActionSettingRow(
             contentDescription = null,
             tint = TextSecondary,
             modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+@Composable
+private fun RoundStepSelectorRow(
+    selectedStep: Int,
+    onSelectStep: (Int) -> Unit
+) {
+    val sampleRawMs = remember {
+        java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 9)
+            set(java.util.Calendar.MINUTE, 43)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+    val sampleRoundedMs = remember(selectedStep) {
+        com.example.util.TimeFormatters.roundEndTimeEpochMs(
+            rawEndEpochMs = sampleRawMs,
+            stepMinutes = selectedStep,
+            nowMs = sampleRawMs - 50 * 60_000L
+        )
+    }
+    val exampleText = stringResource(
+        R.string.settings_round_example_format,
+        com.example.util.TimeFormatters.formatEndTime(sampleRawMs),
+        com.example.util.TimeFormatters.formatEndTime(sampleRoundedMs)
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 70.dp, end = 18.dp, bottom = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TimerSettings.ROUND_STEP_OPTIONS.forEach { step ->
+                val isSelected = step == selectedStep
+                Surface(
+                    onClick = { onSelectStep(step) },
+                    shape = RoundedCornerShape(50),
+                    color = if (isSelected) StudyBlue.copy(alpha = 0.22f) else SurfaceElevated,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("setting_round_step_$step")
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = stringResource(R.string.duration_minutes_short, step),
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                            ),
+                            color = if (isSelected) StudyBlue else TextSecondary
+                        )
+                    }
+                }
+            }
+        }
+        Text(
+            text = exampleText,
+            style = MaterialTheme.typography.labelSmall,
+            color = StudyBlue
         )
     }
 }

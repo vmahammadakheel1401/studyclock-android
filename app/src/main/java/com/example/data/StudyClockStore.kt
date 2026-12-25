@@ -27,6 +27,8 @@ class StudyClockStore(private val context: Context) {
         val DEFAULT_BREAK_MIN = intPreferencesKey("default_break_min")
         val ALARM_SOUND_ENABLED = booleanPreferencesKey("alarm_sound_enabled")
         val VIBRATION_ENABLED = booleanPreferencesKey("vibration_enabled")
+        val ROUND_END_TIME_ENABLED = booleanPreferencesKey("round_end_time_enabled")
+        val ROUND_END_TIME_STEP_MIN = intPreferencesKey("round_end_time_step_min")
 
         val SESSION_TYPE = stringPreferencesKey("session_type")
         val TIMER_STATUS = stringPreferencesKey("timer_status")
@@ -39,6 +41,13 @@ class StudyClockStore(private val context: Context) {
 
         val SCHEDULED_ALARMS_JSON = stringPreferencesKey("scheduled_alarms_json")
         val NEXT_ALARM_ID = intPreferencesKey("next_alarm_id")
+
+        val HISTORY_JSON = stringPreferencesKey("history_json")
+        val HISTORY_NEXT_ID = longPreferencesKey("history_next_id")
+        val ACTIVE_SEGMENT_START_MS = longPreferencesKey("active_segment_start_ms")
+        val ACTIVE_SEGMENT_TYPE = stringPreferencesKey("active_segment_type")
+        val LAST_ACTIVITY_END_MS = longPreferencesKey("last_activity_end_ms")
+        val LAST_ACTIVITY_DAY_KEY = stringPreferencesKey("last_activity_day_key")
     }
 
     val settingsFlow: Flow<TimerSettings> = context.studyClockDataStore.data.map { prefs ->
@@ -50,7 +59,11 @@ class StudyClockStore(private val context: Context) {
                 ?: TimerSettings.DEFAULT_BREAK_MINUTES)
                 .coerceIn(TimerSettings.MIN_DURATION_MINUTES, TimerSettings.MAX_DURATION_MINUTES),
             alarmSoundEnabled = prefs[Keys.ALARM_SOUND_ENABLED] ?: true,
-            vibrationEnabled = prefs[Keys.VIBRATION_ENABLED] ?: true
+            vibrationEnabled = prefs[Keys.VIBRATION_ENABLED] ?: true,
+            roundEndTimeEnabled = prefs[Keys.ROUND_END_TIME_ENABLED] ?: false,
+            roundEndTimeStepMinutes = (prefs[Keys.ROUND_END_TIME_STEP_MIN]
+                ?: TimerSettings.DEFAULT_ROUND_STEP_MINUTES)
+                .let { if (it in TimerSettings.ROUND_STEP_OPTIONS) it else TimerSettings.DEFAULT_ROUND_STEP_MINUTES }
         )
     }
 
@@ -78,6 +91,18 @@ class StudyClockStore(private val context: Context) {
 
     val scheduledAlarmsFlow: Flow<List<ScheduledAlarm>> = context.studyClockDataStore.data.map { prefs ->
         decodeScheduledAlarms(prefs[Keys.SCHEDULED_ALARMS_JSON])
+    }
+
+    val historyFlow: Flow<HistorySnapshot> = context.studyClockDataStore.data.map { prefs ->
+        val rawType = prefs[Keys.ACTIVE_SEGMENT_TYPE]
+        val activeType = if (rawType.isNullOrBlank()) null else SessionType.fromKey(rawType)
+        HistorySnapshot(
+            days = HistoryCodec.decodeDays(prefs[Keys.HISTORY_JSON]),
+            activeSegmentStartMs = prefs[Keys.ACTIVE_SEGMENT_START_MS] ?: 0L,
+            activeSegmentType = activeType,
+            lastActivityEndMs = prefs[Keys.LAST_ACTIVITY_END_MS] ?: 0L,
+            lastActivityDayKey = prefs[Keys.LAST_ACTIVITY_DAY_KEY] ?: ""
+        )
     }
 
     suspend fun getSettings(): TimerSettings = settingsFlow.first()
@@ -167,6 +192,23 @@ class StudyClockStore(private val context: Context) {
         }
     }
 
+    suspend fun setRoundEndTimeEnabled(enabled: Boolean) {
+        context.studyClockDataStore.edit { prefs ->
+            prefs[Keys.ROUND_END_TIME_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setRoundEndTimeStepMinutes(stepMinutes: Int) {
+        val safeStep = if (stepMinutes in TimerSettings.ROUND_STEP_OPTIONS) {
+            stepMinutes
+        } else {
+            TimerSettings.DEFAULT_ROUND_STEP_MINUTES
+        }
+        context.studyClockDataStore.edit { prefs ->
+            prefs[Keys.ROUND_END_TIME_STEP_MIN] = safeStep
+        }
+    }
+
     suspend fun resetDefaults() {
         context.studyClockDataStore.edit { prefs ->
             prefs[Keys.DEFAULT_STUDY_MIN] = TimerSettings.DEFAULT_STUDY_MINUTES
@@ -188,6 +230,7 @@ class StudyClockStore(private val context: Context) {
     }
 
     suspend fun markSessionRinging(finishedType: SessionType, countCompletion: Boolean) {
+        val nowMs = System.currentTimeMillis()
         context.studyClockDataStore.edit { prefs ->
             val todayKey = currentDayKey()
             val savedDateKey = prefs[Keys.COMPLETED_DATE_KEY] ?: todayKey
@@ -201,6 +244,9 @@ class StudyClockStore(private val context: Context) {
             } else {
                 currentCount
             }
+
+            // Flush active session segment as completed when the timer hits 00:00
+            flushActiveSegment(prefs, nowMs, completed = countCompletion)
 
             prefs[Keys.TIMER_STATUS] = TimerStatus.RINGING.name
             prefs[Keys.LAST_FINISHED_SESSION] = finishedType.name
@@ -216,24 +262,77 @@ class StudyClockStore(private val context: Context) {
             TimerSettings.MIN_DURATION_MINUTES,
             TimerSettings.MAX_DURATION_MINUTES
         )
-        val totalSeconds = clamped * 60
-        return startSessionUntilEpochMs(type, System.currentTimeMillis() + totalSeconds * 1000L)
+        val settings = getSettings()
+        val nowMs = System.currentTimeMillis()
+        val endTimeMs = com.example.util.TimeFormatters.computeEffectiveEndTimeMs(
+            nowMs = nowMs,
+            durationSeconds = clamped * 60,
+            roundEnabled = settings.roundEndTimeEnabled,
+            roundStepMinutes = settings.roundEndTimeStepMinutes
+        )
+        return startSessionUntilEpochMs(type, endTimeMs)
     }
 
     suspend fun startSessionUntilEpochMs(type: SessionType, endTimeEpochMs: Long): TimerSnapshot {
-        val remainingSec = ((endTimeEpochMs - System.currentTimeMillis() + 999L) / 1000L)
+        val nowMs = System.currentTimeMillis()
+        val remainingSec = ((endTimeEpochMs - nowMs + 999L) / 1000L)
             .toInt()
             .coerceAtLeast(1)
-        val current = getSnapshot()
-        val updated = current.copy(
-            sessionType = type,
-            status = TimerStatus.RUNNING,
-            sessionTotalSeconds = remainingSec,
-            remainingSeconds = remainingSec,
-            endTimeEpochMs = endTimeEpochMs
-        )
-        saveSnapshot(updated)
-        return updated
+        var result = TimerSnapshot()
+        context.studyClockDataStore.edit { prefs ->
+            val todayKey = currentDayKey()
+            val savedDateKey = prefs[Keys.COMPLETED_DATE_KEY] ?: todayKey
+            val completedCount = if (savedDateKey == todayKey) {
+                prefs[Keys.COMPLETED_STUDY_TODAY] ?: 0
+            } else {
+                0
+            }
+            val lastFinished = SessionType.fromKey(prefs[Keys.LAST_FINISHED_SESSION])
+
+            beginActiveSegment(prefs, type, nowMs)
+
+            prefs[Keys.SESSION_TYPE] = type.name
+            prefs[Keys.TIMER_STATUS] = TimerStatus.RUNNING.name
+            prefs[Keys.SESSION_TOTAL_SEC] = remainingSec
+            prefs[Keys.REMAINING_SEC] = remainingSec
+            prefs[Keys.END_TIME_MS] = endTimeEpochMs
+
+            result = TimerSnapshot(
+                sessionType = type,
+                status = TimerStatus.RUNNING,
+                sessionTotalSeconds = remainingSec,
+                remainingSeconds = remainingSec,
+                endTimeEpochMs = endTimeEpochMs,
+                lastFinishedSession = lastFinished,
+                completedStudyToday = completedCount,
+                completedDateEpochDay = todayKey
+            )
+        }
+        return result
+    }
+
+    suspend fun recordSessionStarted(type: SessionType, nowMs: Long = System.currentTimeMillis()) {
+        context.studyClockDataStore.edit { prefs ->
+            beginActiveSegment(prefs, type, nowMs)
+        }
+    }
+
+    suspend fun recordSessionStopped(
+        nowMs: Long = System.currentTimeMillis(),
+        completed: Boolean = false
+    ) {
+        context.studyClockDataStore.edit { prefs ->
+            flushActiveSegment(prefs, nowMs, completed = completed)
+        }
+    }
+
+    suspend fun clearHistory() {
+        context.studyClockDataStore.edit { prefs ->
+            prefs.remove(Keys.HISTORY_JSON)
+            prefs.remove(Keys.LAST_ACTIVITY_END_MS)
+            prefs.remove(Keys.LAST_ACTIVITY_DAY_KEY)
+            // Keep activeSegmentStartMs if a session is currently running so it still logs cleanly
+        }
     }
 
     suspend fun dismissRingingToIdle(nextType: SessionType): TimerSnapshot {
@@ -254,6 +353,78 @@ class StudyClockStore(private val context: Context) {
         )
         saveSnapshot(updated)
         return updated
+    }
+
+    private fun beginActiveSegment(
+        prefs: androidx.datastore.preferences.core.MutablePreferences,
+        newType: SessionType,
+        nowMs: Long
+    ) {
+        // If another segment was already running, flush it before starting the new one
+        val existingStart = prefs[Keys.ACTIVE_SEGMENT_START_MS] ?: 0L
+        if (existingStart > 0L) {
+            flushActiveSegment(prefs, nowMs, completed = false)
+        }
+
+        // Log same-day idle gap between previous activity ending and this session starting
+        val lastEndMs = prefs[Keys.LAST_ACTIVITY_END_MS] ?: 0L
+        val lastEndDayKey = prefs[Keys.LAST_ACTIVITY_DAY_KEY] ?: ""
+        val todayHistoryKey = HistoryDateUtils.dayKeyFromEpochMs(nowMs)
+        if (lastEndMs > 0L && lastEndDayKey == todayHistoryKey && nowMs > lastEndMs) {
+            val days = HistoryCodec.decodeDays(prefs[Keys.HISTORY_JSON])
+            var nextId = (prefs[Keys.HISTORY_NEXT_ID] ?: 1L).coerceAtLeast(1L)
+            val updatedDays = HistoryCodec.appendSegment(
+                existingDays = days,
+                type = HistoryEntryType.IDLE,
+                startEpochMs = lastEndMs,
+                endEpochMs = nowMs,
+                completed = true,
+                nextEntryId = { nextId++ }
+            )
+            prefs[Keys.HISTORY_NEXT_ID] = nextId
+            prefs[Keys.HISTORY_JSON] = HistoryCodec.encodeDays(updatedDays)
+        }
+
+        prefs[Keys.ACTIVE_SEGMENT_START_MS] = nowMs
+        prefs[Keys.ACTIVE_SEGMENT_TYPE] = newType.name
+        prefs[Keys.LAST_ACTIVITY_END_MS] = 0L
+        prefs[Keys.LAST_ACTIVITY_DAY_KEY] = todayHistoryKey
+    }
+
+    private fun flushActiveSegment(
+        prefs: androidx.datastore.preferences.core.MutablePreferences,
+        endMs: Long,
+        completed: Boolean
+    ) {
+        val startMs = prefs[Keys.ACTIVE_SEGMENT_START_MS] ?: 0L
+        val rawType = prefs[Keys.ACTIVE_SEGMENT_TYPE]
+        if (startMs > 0L && !rawType.isNullOrBlank()) {
+            val entryType = if (rawType == SessionType.BREAK.name) {
+                HistoryEntryType.BREAK
+            } else {
+                HistoryEntryType.STUDY
+            }
+            val days = HistoryCodec.decodeDays(prefs[Keys.HISTORY_JSON])
+            var nextId = (prefs[Keys.HISTORY_NEXT_ID] ?: 1L).coerceAtLeast(1L)
+            val updatedDays = HistoryCodec.appendSegment(
+                existingDays = days,
+                type = entryType,
+                startEpochMs = startMs,
+                endEpochMs = endMs,
+                completed = completed,
+                nextEntryId = { nextId++ }
+            )
+            prefs[Keys.HISTORY_NEXT_ID] = nextId
+            prefs[Keys.HISTORY_JSON] = HistoryCodec.encodeDays(updatedDays)
+            prefs[Keys.LAST_ACTIVITY_END_MS] = endMs
+            prefs[Keys.LAST_ACTIVITY_DAY_KEY] = HistoryDateUtils.dayKeyFromEpochMs(endMs)
+        } else if ((prefs[Keys.LAST_ACTIVITY_END_MS] ?: 0L) <= 0L && completed) {
+            prefs[Keys.LAST_ACTIVITY_END_MS] = endMs
+            prefs[Keys.LAST_ACTIVITY_DAY_KEY] = HistoryDateUtils.dayKeyFromEpochMs(endMs)
+        }
+
+        prefs[Keys.ACTIVE_SEGMENT_START_MS] = 0L
+        prefs[Keys.ACTIVE_SEGMENT_TYPE] = ""
     }
 
     private fun encodeScheduledAlarms(list: List<ScheduledAlarm>): String {

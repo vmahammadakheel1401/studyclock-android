@@ -8,6 +8,7 @@ import com.example.alarm.AlarmNotificationHelper
 import com.example.alarm.AlarmScheduler
 import com.example.alarm.AlarmService
 import com.example.data.AlarmTriggerKind
+import com.example.data.HistorySnapshot
 import com.example.data.PermissionStatus
 import com.example.data.ScheduledAlarm
 import com.example.data.SessionType
@@ -30,6 +31,7 @@ data class StudyClockUiState(
     val settings: TimerSettings = TimerSettings(),
     val snapshot: TimerSnapshot = TimerSnapshot(),
     val scheduledAlarms: List<ScheduledAlarm> = emptyList(),
+    val history: HistorySnapshot = HistorySnapshot(),
     val displayRemainingSeconds: Int = TimerSettings.DEFAULT_STUDY_MINUTES * 60,
     val displayProgress: Float = 1f,
     val permissions: PermissionStatus = PermissionStatus(),
@@ -55,14 +57,20 @@ class StudyClockViewModel(application: Application) : AndroidViewModel(applicati
         refreshPermissions()
 
         viewModelScope.launch {
-            combine(
+            val dataFlow = combine(
                 store.settingsFlow,
                 store.snapshotFlow,
                 store.scheduledAlarmsFlow,
+                store.historyFlow
+            ) { settings, snapshot, alarms, history ->
+                DataBundle(settings, snapshot, alarms, history)
+            }
+            combine(
+                dataFlow,
                 AlarmService.isRingingFlow,
                 AlarmService.ringingPayloadFlow
-            ) { settings, snapshot, alarms, serviceRinging, payload ->
-                StateBundle(settings, snapshot, alarms, serviceRinging, payload)
+            ) { data, serviceRinging, payload ->
+                StateBundle(data.settings, data.snapshot, data.alarms, data.history, serviceRinging, payload)
             }.collect { bundle ->
                 val settings = bundle.settings
                 val snapshot = bundle.snapshot
@@ -95,6 +103,7 @@ class StudyClockViewModel(application: Application) : AndroidViewModel(applicati
                         settings = settings,
                         snapshot = snapshot.copy(status = effectiveStatus),
                         scheduledAlarms = bundle.alarms,
+                        history = bundle.history,
                         displayRemainingSeconds = remainingSec,
                         displayProgress = progress,
                         isRinging = effectiveStatus == TimerStatus.RINGING || serviceRinging,
@@ -119,10 +128,18 @@ class StudyClockViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    private data class DataBundle(
+        val settings: TimerSettings,
+        val snapshot: TimerSnapshot,
+        val alarms: List<ScheduledAlarm>,
+        val history: HistorySnapshot
+    )
+
     private data class StateBundle(
         val settings: TimerSettings,
         val snapshot: TimerSnapshot,
         val alarms: List<ScheduledAlarm>,
+        val history: HistorySnapshot,
         val serviceRinging: Boolean,
         val payload: AlarmAlertPayload
     )
@@ -181,14 +198,23 @@ class StudyClockViewModel(application: Application) : AndroidViewModel(applicati
             val snapshot = _uiState.value.snapshot
             when (snapshot.status) {
                 TimerStatus.IDLE -> {
-                    val remainingSec = snapshot.remainingSeconds.coerceAtLeast(60)
-                    val endTimeMs = System.currentTimeMillis() + remainingSec * 1000L
+                    val settings = _uiState.value.settings
+                    val nowMs = System.currentTimeMillis()
+                    val baseSec = snapshot.remainingSeconds.coerceAtLeast(60)
+                    val endTimeMs = TimeFormatters.computeEffectiveEndTimeMs(
+                        nowMs = nowMs,
+                        durationSeconds = baseSec,
+                        roundEnabled = settings.roundEndTimeEnabled,
+                        roundStepMinutes = settings.roundEndTimeStepMinutes
+                    )
+                    val effectiveSec = ((endTimeMs - nowMs + 999L) / 1000L).toInt().coerceAtLeast(60)
                     val updated = snapshot.copy(
                         status = TimerStatus.RUNNING,
-                        sessionTotalSeconds = remainingSec,
-                        remainingSeconds = remainingSec,
+                        sessionTotalSeconds = effectiveSec,
+                        remainingSeconds = effectiveSec,
                         endTimeEpochMs = endTimeMs
                     )
+                    store.recordSessionStarted(snapshot.sessionType)
                     store.saveSnapshot(updated)
                     AlarmScheduler.schedule(appContext, endTimeMs, snapshot.sessionType)
                     AlarmNotificationHelper.showRunningTimerNotification(
@@ -199,13 +225,23 @@ class StudyClockViewModel(application: Application) : AndroidViewModel(applicati
                 }
 
                 TimerStatus.PAUSED -> {
-                    val remainingSec = snapshot.remainingSeconds.coerceAtLeast(1)
-                    val endTimeMs = System.currentTimeMillis() + remainingSec * 1000L
+                    val settings = _uiState.value.settings
+                    val nowMs = System.currentTimeMillis()
+                    val baseSec = snapshot.remainingSeconds.coerceAtLeast(1)
+                    val endTimeMs = TimeFormatters.computeEffectiveEndTimeMs(
+                        nowMs = nowMs,
+                        durationSeconds = baseSec,
+                        roundEnabled = settings.roundEndTimeEnabled,
+                        roundStepMinutes = settings.roundEndTimeStepMinutes
+                    )
+                    val effectiveSec = ((endTimeMs - nowMs + 999L) / 1000L).toInt().coerceAtLeast(1)
                     val updated = snapshot.copy(
                         status = TimerStatus.RUNNING,
-                        remainingSeconds = remainingSec,
+                        sessionTotalSeconds = maxOf(snapshot.sessionTotalSeconds, effectiveSec),
+                        remainingSeconds = effectiveSec,
                         endTimeEpochMs = endTimeMs
                     )
+                    store.recordSessionStarted(snapshot.sessionType)
                     store.saveSnapshot(updated)
                     AlarmScheduler.schedule(appContext, endTimeMs, snapshot.sessionType)
                     AlarmNotificationHelper.showRunningTimerNotification(
@@ -221,6 +257,7 @@ class StudyClockViewModel(application: Application) : AndroidViewModel(applicati
                         .coerceAtLeast(1)
                     AlarmScheduler.cancel(appContext)
                     AlarmNotificationHelper.cancelRunningTimerNotification(appContext)
+                    store.recordSessionStopped(completed = false)
                     val updated = snapshot.copy(
                         status = TimerStatus.PAUSED,
                         remainingSeconds = remainingSec,
@@ -241,6 +278,9 @@ class StudyClockViewModel(application: Application) : AndroidViewModel(applicati
             AlarmScheduler.cancel(appContext)
             AlarmNotificationHelper.cancelRunningTimerNotification(appContext)
             val snapshot = _uiState.value.snapshot
+            if (snapshot.status == TimerStatus.RUNNING) {
+                store.recordSessionStopped(completed = false)
+            }
             val settings = _uiState.value.settings
             val defaultMin = if (snapshot.sessionType == SessionType.STUDY) {
                 settings.defaultStudyMinutes
@@ -263,8 +303,18 @@ class StudyClockViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch {
             val current = _uiState.value.snapshot
             if (current.sessionType == type && current.status == TimerStatus.IDLE) return@launch
+            // Never allow ending/switching away from an active Study session into Break
+            if (current.sessionType == SessionType.STUDY &&
+                current.status == TimerStatus.RUNNING &&
+                type == SessionType.BREAK
+            ) {
+                return@launch
+            }
             AlarmScheduler.cancel(appContext)
             AlarmNotificationHelper.cancelRunningTimerNotification(appContext)
+            if (current.status == TimerStatus.RUNNING) {
+                store.recordSessionStopped(completed = false)
+            }
             val settings = _uiState.value.settings
             val defaultMin = if (type == SessionType.STUDY) {
                 settings.defaultStudyMinutes
@@ -284,6 +334,36 @@ class StudyClockViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    /**
+     * Ends an active or paused Break early (recording elapsed break time in History)
+     * and immediately starts a new Study session using the saved default duration
+     * and Round End Time preference.
+     */
+    fun endBreakAndStartStudy() {
+        viewModelScope.launch {
+            val current = _uiState.value.snapshot
+            if (current.sessionType != SessionType.BREAK) return@launch
+            AlarmScheduler.cancel(appContext)
+            AlarmNotificationHelper.cancelRunningTimerNotification(appContext)
+            val updated = store.startNewSession(
+                SessionType.STUDY,
+                latestSettings.defaultStudyMinutes
+            )
+            AlarmScheduler.schedule(appContext, updated.endTimeEpochMs, SessionType.STUDY)
+            AlarmNotificationHelper.showRunningTimerNotification(
+                appContext,
+                SessionType.STUDY,
+                updated.endTimeEpochMs
+            )
+        }
+    }
+
+    fun clearHistory() {
+        viewModelScope.launch {
+            store.clearHistory()
+        }
+    }
+
     fun adjustCurrentSessionMinutes(minutes: Int) {
         viewModelScope.launch {
             val clamped = minutes.coerceIn(
@@ -294,11 +374,19 @@ class StudyClockViewModel(application: Application) : AndroidViewModel(applicati
             val snapshot = _uiState.value.snapshot
 
             if (snapshot.status == TimerStatus.RUNNING) {
-                val endTimeMs = System.currentTimeMillis() + totalSec * 1000L
+                val settings = _uiState.value.settings
+                val nowMs = System.currentTimeMillis()
+                val endTimeMs = TimeFormatters.computeEffectiveEndTimeMs(
+                    nowMs = nowMs,
+                    durationSeconds = totalSec,
+                    roundEnabled = settings.roundEndTimeEnabled,
+                    roundStepMinutes = settings.roundEndTimeStepMinutes
+                )
+                val effectiveSec = ((endTimeMs - nowMs + 999L) / 1000L).toInt().coerceAtLeast(60)
                 store.saveSnapshot(
                     snapshot.copy(
-                        sessionTotalSeconds = totalSec,
-                        remainingSeconds = totalSec,
+                        sessionTotalSeconds = effectiveSec,
+                        remainingSeconds = effectiveSec,
                         endTimeEpochMs = endTimeMs
                     )
                 )
@@ -506,6 +594,14 @@ class StudyClockViewModel(application: Application) : AndroidViewModel(applicati
 
     fun setVibrationEnabled(enabled: Boolean) {
         viewModelScope.launch { store.setVibrationEnabled(enabled) }
+    }
+
+    fun setRoundEndTimeEnabled(enabled: Boolean) {
+        viewModelScope.launch { store.setRoundEndTimeEnabled(enabled) }
+    }
+
+    fun setRoundEndTimeStepMinutes(stepMinutes: Int) {
+        viewModelScope.launch { store.setRoundEndTimeStepMinutes(stepMinutes) }
     }
 
     fun resetDefaultsTo5015() {

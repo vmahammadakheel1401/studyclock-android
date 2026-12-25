@@ -20,9 +20,11 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.HorizontalDivider
@@ -52,6 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.alarm.AlarmNotificationHelper
 import com.example.data.SessionType
 import com.example.ui.alarm.AlarmScreen
+import com.example.ui.history.HistoryScreen
 import com.example.ui.home.HomeScreen
 import com.example.ui.schedule.ScheduleScreen
 import com.example.ui.settings.SettingsScreen
@@ -68,6 +71,7 @@ import com.example.viewmodel.StudyClockViewModel
 private enum class AppDestination {
     TIMER,
     SCHEDULE,
+    HISTORY,
     SETTINGS
 }
 
@@ -115,6 +119,8 @@ class MainActivity : ComponentActivity() {
                         payload = uiState.ringingPayload,
                         defaultStudyMinutes = uiState.settings.defaultStudyMinutes,
                         defaultBreakMinutes = uiState.settings.defaultBreakMinutes,
+                        roundEndTimeEnabled = uiState.settings.roundEndTimeEnabled,
+                        roundEndTimeStepMinutes = uiState.settings.roundEndTimeStepMinutes,
                         onStartScheduledNow = {
                             viewModel.startScheduledFromAlarm(uiState.ringingPayload)
                             destination = AppDestination.TIMER
@@ -209,6 +215,36 @@ class MainActivity : ComponentActivity() {
                                     )
 
                                     NavigationBarItem(
+                                        selected = destination == AppDestination.HISTORY,
+                                        onClick = { destination = AppDestination.HISTORY },
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (destination == AppDestination.HISTORY) {
+                                                    Icons.Rounded.BarChart
+                                                } else {
+                                                    Icons.Outlined.BarChart
+                                                },
+                                                contentDescription = stringResource(R.string.nav_history)
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = stringResource(R.string.nav_history),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = StudyBlue,
+                                            selectedTextColor = TextPrimary,
+                                            indicatorColor = StudyBlueContainer,
+                                            unselectedIconColor = TextSecondary,
+                                            unselectedTextColor = TextSecondary
+                                        ),
+                                        modifier = Modifier.testTag("nav_tab_history")
+                                    )
+
+                                    NavigationBarItem(
                                         selected = destination == AppDestination.SETTINGS,
                                         onClick = { destination = AppDestination.SETTINGS },
                                         icon = {
@@ -257,6 +293,7 @@ class MainActivity : ComponentActivity() {
                                             onStartOrPause = viewModel::startOrPause,
                                             onReset = viewModel::resetTimer,
                                             onSelectSession = viewModel::switchSession,
+                                            onEndBreakAndStartStudy = viewModel::endBreakAndStartStudy,
                                             onAdjustCurrentMinutes = viewModel::adjustCurrentSessionMinutes,
                                             onAdjustCurrentEndTime = viewModel::adjustCurrentSessionEndTime,
                                             onOpenSchedule = { destination = AppDestination.SCHEDULE },
@@ -295,6 +332,15 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
 
+                                    AppDestination.HISTORY -> {
+                                        HistoryScreen(
+                                            history = uiState.history,
+                                            timerStatus = uiState.snapshot.status,
+                                            currentSessionType = uiState.snapshot.sessionType,
+                                            onClearHistory = viewModel::clearHistory
+                                        )
+                                    }
+
                                     AppDestination.SETTINGS -> {
                                         SettingsScreen(
                                             settings = uiState.settings,
@@ -305,6 +351,8 @@ class MainActivity : ComponentActivity() {
                                             onUpdateDefaultBreak = viewModel::updateDefaultBreakMinutes,
                                             onToggleAlarmSound = viewModel::setAlarmSoundEnabled,
                                             onToggleVibration = viewModel::setVibrationEnabled,
+                                            onToggleRoundEndTime = viewModel::setRoundEndTimeEnabled,
+                                            onSelectRoundStepMinutes = viewModel::setRoundEndTimeStepMinutes,
                                             onRequestNotifications = {
                                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                                                     !uiState.permissions.canPostNotifications

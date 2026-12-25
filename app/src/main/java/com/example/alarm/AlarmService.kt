@@ -103,6 +103,17 @@ class AlarmService : Service() {
                 store.markSessionRinging(payload.sessionType, countCompletion = true)
             }
             val settings = store.getSettings()
+            val refreshedNotification = AlarmNotificationHelper.buildAlarmNotification(
+                context = this@AlarmService,
+                payload = payload,
+                defaultStudyMinutes = settings.defaultStudyMinutes,
+                defaultBreakMinutes = settings.defaultBreakMinutes,
+                roundEndTimeEnabled = settings.roundEndTimeEnabled,
+                roundEndTimeStepMinutes = settings.roundEndTimeStepMinutes
+            )
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            nm.notify(AlarmNotificationHelper.ALARM_NOTIFICATION_ID, refreshedNotification)
+
             mainHandler.post {
                 stopFeedback()
                 if (settings.alarmSoundEnabled) {

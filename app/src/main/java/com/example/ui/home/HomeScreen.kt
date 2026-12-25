@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Coffee
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -53,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -87,6 +89,7 @@ fun HomeScreen(
     onStartOrPause: () -> Unit,
     onReset: () -> Unit,
     onSelectSession: (SessionType) -> Unit,
+    onEndBreakAndStartStudy: () -> Unit,
     onAdjustCurrentMinutes: (Int) -> Unit,
     onAdjustCurrentEndTime: (Long) -> Unit,
     onOpenSchedule: () -> Unit,
@@ -168,6 +171,8 @@ fun HomeScreen(
                             remainingSeconds = uiState.displayRemainingSeconds,
                             progress = uiState.displayProgress,
                             endTimeEpochMs = snapshot.endTimeEpochMs,
+                            roundEndTimeEnabled = settings.roundEndTimeEnabled,
+                            roundEndTimeStepMinutes = settings.roundEndTimeStepMinutes,
                             onEditDurationClick = { showEditPicker = true },
                             modifier = Modifier.size(minOf(availableHeight * 0.85f, 340.dp))
                         )
@@ -190,13 +195,15 @@ fun HomeScreen(
                             selectedType = snapshot.sessionType,
                             defaultStudyMinutes = settings.defaultStudyMinutes,
                             defaultBreakMinutes = settings.defaultBreakMinutes,
+                            lockBreakTab = snapshot.sessionType == SessionType.STUDY &&
+                                snapshot.status == TimerStatus.RUNNING,
                             onSelectSession = { type ->
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onSelectSession(type)
                             }
                         )
 
-                        Spacer(modifier = Modifier.height(32.dp))
+                        Spacer(modifier = Modifier.height(24.dp))
 
                         TimerControlRow(
                             status = snapshot.status,
@@ -210,6 +217,16 @@ fun HomeScreen(
                                 onReset()
                             },
                             onEdit = { showEditPicker = true }
+                        )
+
+                        EndBreakStartStudyButton(
+                            visible = snapshot.sessionType == SessionType.BREAK &&
+                                (snapshot.status == TimerStatus.RUNNING || snapshot.status == TimerStatus.PAUSED),
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onEndBreakAndStartStudy()
+                            },
+                            modifier = Modifier.padding(top = 18.dp)
                         )
                     }
                 }
@@ -236,6 +253,8 @@ fun HomeScreen(
                         remainingSeconds = uiState.displayRemainingSeconds,
                         progress = uiState.displayProgress,
                         endTimeEpochMs = snapshot.endTimeEpochMs,
+                        roundEndTimeEnabled = settings.roundEndTimeEnabled,
+                        roundEndTimeStepMinutes = settings.roundEndTimeStepMinutes,
                         onEditDurationClick = { showEditPicker = true },
                         modifier = Modifier
                             .fillMaxWidth(0.90f)
@@ -248,13 +267,15 @@ fun HomeScreen(
                         selectedType = snapshot.sessionType,
                         defaultStudyMinutes = settings.defaultStudyMinutes,
                         defaultBreakMinutes = settings.defaultBreakMinutes,
+                        lockBreakTab = snapshot.sessionType == SessionType.STUDY &&
+                            snapshot.status == TimerStatus.RUNNING,
                         onSelectSession = { type ->
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onSelectSession(type)
                         }
                     )
 
-                    Spacer(modifier = Modifier.height(28.dp))
+                    Spacer(modifier = Modifier.height(24.dp))
 
                     TimerControlRow(
                         status = snapshot.status,
@@ -268,6 +289,16 @@ fun HomeScreen(
                             onReset()
                         },
                         onEdit = { showEditPicker = true }
+                    )
+
+                    EndBreakStartStudyButton(
+                        visible = snapshot.sessionType == SessionType.BREAK &&
+                            (snapshot.status == TimerStatus.RUNNING || snapshot.status == TimerStatus.PAUSED),
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onEndBreakAndStartStudy()
+                        },
+                        modifier = Modifier.padding(top = 18.dp)
                     )
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -481,10 +512,58 @@ private fun PermissionWarningBanner(
 }
 
 @Composable
+private fun EndBreakStartStudyButton(
+    visible: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn() + expandVertically(),
+        exit = fadeOut() + shrinkVertically(),
+        modifier = modifier
+    ) {
+        Surface(
+            onClick = onClick,
+            shape = RoundedCornerShape(50),
+            color = StudyBlueContainer,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+                .testTag("end_break_start_study_button")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.School,
+                    contentDescription = null,
+                    tint = StudyBlue,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.end_break_start_study_label),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun SessionSegmentSelector(
     selectedType: SessionType,
     defaultStudyMinutes: Int,
     defaultBreakMinutes: Int,
+    lockBreakTab: Boolean = false,
     onSelectSession: (SessionType) -> Unit
 ) {
     Surface(
@@ -508,6 +587,8 @@ private fun SessionSegmentSelector(
                 ),
                 icon = Icons.Rounded.School,
                 selected = selectedType == SessionType.STUDY,
+                enabled = true,
+                locked = false,
                 selectedBg = StudyBlueContainer,
                 selectedTint = StudyBlue,
                 onClick = { onSelectSession(SessionType.STUDY) },
@@ -523,6 +604,8 @@ private fun SessionSegmentSelector(
                 ),
                 icon = Icons.Rounded.Coffee,
                 selected = selectedType == SessionType.BREAK,
+                enabled = !lockBreakTab,
+                locked = lockBreakTab,
                 selectedBg = BreakOrangeContainer,
                 selectedTint = BreakOrange,
                 onClick = { onSelectSession(SessionType.BREAK) },
@@ -539,6 +622,8 @@ private fun SegmentOption(
     label: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     selected: Boolean,
+    enabled: Boolean = true,
+    locked: Boolean = false,
     selectedBg: Color,
     selectedTint: Color,
     onClick: () -> Unit,
@@ -558,15 +643,16 @@ private fun SegmentOption(
     Row(
         modifier = modifier
             .height(48.dp)
+            .alpha(if (enabled) 1f else 0.42f)
             .clip(RoundedCornerShape(50))
             .background(bgColor)
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
         Icon(
-            imageVector = icon,
+            imageVector = if (locked) Icons.Rounded.Lock else icon,
             contentDescription = null,
             tint = contentColor,
             modifier = Modifier.size(18.dp)

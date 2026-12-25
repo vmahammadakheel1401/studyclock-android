@@ -37,6 +37,50 @@ object TimeFormatters {
         return System.currentTimeMillis() + remainingSeconds.coerceAtLeast(0) * 1000L
     }
 
+    /**
+     * Rounds a projected session end time to the nearest `stepMinutes` clock mark
+     * (e.g., 9:43 AM with step 5 -> 9:45 AM; 9:41 AM -> 9:40 AM; 9:58 AM -> 10:00 AM).
+     * Always guarantees the returned timestamp is at least 1 minute ahead of `nowMs`.
+     */
+    fun roundEndTimeEpochMs(
+        rawEndEpochMs: Long,
+        stepMinutes: Int = 5,
+        nowMs: Long = System.currentTimeMillis()
+    ): Long {
+        val step = stepMinutes.coerceIn(1, 30)
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = rawEndEpochMs
+        }
+        val minuteOfHour = cal.get(Calendar.MINUTE)
+        val secondOfMin = cal.get(Calendar.SECOND)
+        val fractionalMinutes = minuteOfHour + (secondOfMin / 60.0)
+        val roundedMinute = (kotlin.math.round(fractionalMinutes / step) * step).toInt()
+        val deltaMinutes = roundedMinute - minuteOfHour
+
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        cal.add(Calendar.MINUTE, deltaMinutes)
+
+        while (cal.timeInMillis < nowMs + 60_000L) {
+            cal.add(Calendar.MINUTE, step)
+        }
+        return cal.timeInMillis
+    }
+
+    fun computeEffectiveEndTimeMs(
+        nowMs: Long,
+        durationSeconds: Int,
+        roundEnabled: Boolean,
+        roundStepMinutes: Int = 5
+    ): Long {
+        val rawEndMs = nowMs + durationSeconds.coerceAtLeast(0) * 1000L
+        return if (roundEnabled) {
+            roundEndTimeEpochMs(rawEndMs, roundStepMinutes, nowMs)
+        } else {
+            rawEndMs
+        }
+    }
+
     fun formatClockTime(hour24: Int, minute: Int): String {
         val cal = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, hour24.coerceIn(0, 23))

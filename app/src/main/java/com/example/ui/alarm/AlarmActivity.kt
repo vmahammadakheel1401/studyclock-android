@@ -58,6 +58,8 @@ class AlarmActivity : ComponentActivity() {
                     payload = payloadState.value,
                     defaultStudyMinutes = settings.defaultStudyMinutes,
                     defaultBreakMinutes = settings.defaultBreakMinutes,
+                    roundEndTimeEnabled = settings.roundEndTimeEnabled,
+                    roundEndTimeStepMinutes = settings.roundEndTimeStepMinutes,
                     onStartScheduledNow = {
                         startScheduledAndClose(payloadState.value)
                     },

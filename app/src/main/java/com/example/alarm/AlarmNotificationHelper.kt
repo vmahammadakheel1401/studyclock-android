@@ -169,7 +169,11 @@ object AlarmNotificationHelper {
 
     fun buildAlarmNotification(
         context: Context,
-        payload: AlarmAlertPayload
+        payload: AlarmAlertPayload,
+        defaultStudyMinutes: Int = 50,
+        defaultBreakMinutes: Int = 15,
+        roundEndTimeEnabled: Boolean = false,
+        roundEndTimeStepMinutes: Int = 5
     ): Notification {
         ensureChannels(context)
 
@@ -217,10 +221,38 @@ object AlarmNotificationHelper {
                 }
         }
 
-        val text = if (payload.triggerKind != AlarmTriggerKind.TIMER_COMPLETE && payload.rangeText.isNotBlank()) {
-            payload.rangeText
-        } else {
-            context.getString(R.string.notif_alarm_text)
+        val nowMs = System.currentTimeMillis()
+        val text = when {
+            payload.triggerKind != AlarmTriggerKind.TIMER_COMPLETE && payload.rangeText.isNotBlank() ->
+                payload.rangeText
+            payload.sessionType == SessionType.STUDY ->
+                context.getString(
+                    R.string.notif_alarm_text_study_done,
+                    defaultBreakMinutes,
+                    TimeFormatters.formatEndTime(
+                        TimeFormatters.computeEffectiveEndTimeMs(
+                            nowMs = nowMs,
+                            durationSeconds = defaultBreakMinutes * 60,
+                            roundEnabled = roundEndTimeEnabled,
+                            roundStepMinutes = roundEndTimeStepMinutes
+                        )
+                    ),
+                    defaultStudyMinutes
+                )
+            else ->
+                context.getString(
+                    R.string.notif_alarm_text_break_done,
+                    defaultStudyMinutes,
+                    TimeFormatters.formatEndTime(
+                        TimeFormatters.computeEffectiveEndTimeMs(
+                            nowMs = nowMs,
+                            durationSeconds = defaultStudyMinutes * 60,
+                            roundEnabled = roundEndTimeEnabled,
+                            roundStepMinutes = roundEndTimeStepMinutes
+                        )
+                    ),
+                    defaultBreakMinutes
+                )
         }
 
         val accentColorInt = if (payload.sessionType == SessionType.STUDY) {
